@@ -101,6 +101,7 @@ function stepScale(factor) {
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   themeToggle.setAttribute('aria-pressed', theme === 'dark');
+  themeToggle.title = theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему';
 }
 
 function icon(symbol, className) {
@@ -122,7 +123,10 @@ function paletteButton(type, resistance) {
     return `<button type="button" class="palette-button" data-add="resistor" data-resistance="${resistance}"
       aria-label="Резистор ${resistance} Ом" title="${resistance} Ом">${resistance}</button>`;
   }
-  return `<button type="button" class="palette-button" data-add="${type}">${icon(symbol, 'palette-svg')}${name}</button>`;
+  const label = type === 'source'
+    ? `<span class="desktop-label">${name}</span><span class="mobile-label">12 В</span>`
+    : name;
+  return `<button type="button" class="palette-button" data-add="${type}" aria-label="${name}">${icon(symbol, 'palette-svg')}${label}</button>`;
 }
 
 palette.innerHTML = paletteButton('source') + `
@@ -345,9 +349,13 @@ function render() {
   updateHint();
 }
 
-function updateHint(message = pendingTerminal
-  ? 'Выберите вторую клемму. Esc отменяет соединение.'
-  : (selection?.kind === 'wire' ? 'Нажмите «Отсоединить провод» или Delete.' : wireInstructions)) {
+function updateHint(message) {
+  const compact = compactLayout.matches;
+  if (!message) {
+    if (pendingTerminal) message = compact ? 'Выберите вторую клемму.' : 'Выберите вторую клемму. Esc отменяет соединение.';
+    else if (selection?.kind === 'wire') message = compact ? 'Провод выбран.' : 'Нажмите «Отсоединить провод» или Delete.';
+    else message = compact ? 'Нажмите две клеммы для соединения.' : wireInstructions;
+  }
   if (wireHint.textContent !== message) wireHint.textContent = message;
 }
 
@@ -602,6 +610,7 @@ document.addEventListener('keydown', event => {
   }
 });
 disconnectWire.addEventListener('click', removeSelected);
+compactLayout.addEventListener('change', () => updateHint());
 zoomOut.addEventListener('click', () => stepScale(.8));
 zoomIn.addEventListener('click', () => stepScale(1.25));
 get('zoom-fit').addEventListener('click', () => {
