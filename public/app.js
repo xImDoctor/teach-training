@@ -16,6 +16,7 @@ const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
 const get = id => document.getElementById(id);
 const palette = get('palette');
 const board = get('board');
+const boardExtent = get('board-extent');
 const scroller = get('board-scroll');
 const partLayer = get('parts');
 const wireLayer = get('wires');
@@ -25,6 +26,10 @@ const wireHint = get('wire-hint');
 const wireInstructions = wireHint.textContent;
 const disconnectWire = get('disconnect-wire');
 const themeToggle = get('theme-toggle');
+const zoomOut = get('zoom-out');
+const zoomIn = get('zoom-in');
+const zoomLevel = get('zoom-level');
+const compactLayout = matchMedia('(max-width: 760px)');
 
 let savedTheme;
 try {
@@ -52,6 +57,46 @@ let previewPoint = null;
 let drag = null;
 let suppressClick = false;
 let dragGhost = null;
+let scale = 1;
+let fitScale = 1;
+let followFit = true;
+
+function renderScale() {
+  board.style.transform = `scale(${scale})`;
+  boardExtent.style.width = `${board.clientWidth * scale}px`;
+  boardExtent.style.height = `${board.clientHeight * scale}px`;
+  zoomLevel.value = `${Math.round(scale * 100)}%`;
+  zoomOut.disabled = scale <= Math.min(.25, fitScale);
+  zoomIn.disabled = scale >= 2.5;
+}
+
+function resizeBoard() {
+  let width = Math.max(680, scroller.offsetWidth);
+  let height = Math.max(448, scroller.clientHeight);
+  for (const part of parts) {
+    width = Math.max(width, Math.ceil(part.x + 84));
+    height = Math.max(height, Math.ceil(part.y + 47));
+  }
+  const resized = board.clientWidth !== width || board.clientHeight !== height;
+  board.style.width = `${width}px`;
+  board.style.height = `${height}px`;
+  const viewHeight = compactLayout.matches
+    ? parseFloat(getComputedStyle(scroller).maxHeight) - scroller.clientTop
+    : scroller.clientHeight;
+  fitScale = Math.min(1, Math.max(1, scroller.clientWidth) / width, Math.max(1, viewHeight) / height);
+  if (followFit) scale = fitScale;
+  renderScale();
+  if (resized) renderWires();
+}
+
+function stepScale(factor) {
+  const centerX = (scroller.scrollLeft + Math.min(scroller.clientWidth, board.clientWidth * scale) / 2) / scale;
+  const centerY = (scroller.scrollTop + Math.min(scroller.clientHeight, board.clientHeight * scale) / 2) / scale;
+  followFit = false;
+  scale = Math.max(Math.min(.25, fitScale), Math.min(2.5, scale * factor));
+  renderScale();
+  scroller.scrollTo(centerX * scale - scroller.clientWidth / 2, centerY * scale - scroller.clientHeight / 2);
+}
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -99,7 +144,7 @@ function makeWire(a, b) {
 }
 
 function loadExample() {
-  const offset = Math.max(0, (board.clientWidth - 680) / 2);
+  const offset = Math.max(0, (scroller.offsetWidth - 680) / 2);
   const battery = makePart('source', 348 + offset, 103);
   const ammeter = makePart('ammeter', 205 + offset, 251);
   const resistor = makePart('resistor', 475 + offset, 251, 4);
@@ -122,6 +167,7 @@ function resetView() {
   selection = null;
   pendingTerminal = null;
   previewPoint = null;
+  resizeBoard();
   scroller.scrollTo(0, 0);
   render();
 }
@@ -368,15 +414,17 @@ function containedPosition(x, y) {
 }
 
 function nextPosition() {
-  const width = Math.min(scroller.clientWidth, board.clientWidth);
-  const left = scroller.scrollLeft;
+  const width = Math.min(scroller.clientWidth / scale, board.clientWidth);
+  const height = Math.min(scroller.clientHeight / scale, board.clientHeight);
+  const left = scroller.scrollLeft / scale;
+  const top = scroller.scrollTop / scale;
   const columns = Math.max(1, Math.floor(width / 156));
-  const rows = Math.max(1, Math.floor(board.clientHeight / 82));
+  const rows = Math.max(1, Math.floor(height / 82));
   for (let i = 0; i < columns * rows; i++) {
-    const point = containedPosition(left + width * ((i % columns) + .5) / columns, 47 + Math.floor(i / columns) * 82);
+    const point = containedPosition(left + width * ((i % columns) + .5) / columns, top + 47 + Math.floor(i / columns) * 82);
     if (!parts.some(part => Math.abs(part.x - point.x) < 144 && Math.abs(part.y - point.y) < 76)) return point;
   }
-  return containedPosition(left + width / 2, board.clientHeight / 2);
+  return containedPosition(left + width / 2, top + height / 2);
 }
 
 function place(button, { x, y } = nextPosition()) {
@@ -389,7 +437,7 @@ function place(button, { x, y } = nextPosition()) {
 
 function boardPoint(event) {
   const bounds = board.getBoundingClientRect();
-  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  return { x: (event.clientX - bounds.left) / scale, y: (event.clientY - bounds.top) / scale };
 }
 
 function movePart(part, element, point) {
@@ -451,7 +499,9 @@ function finishDrag(event) {
   if (event.clientX >= bounds.left && event.clientX < bounds.left + scroller.clientWidth
     && event.clientY >= bounds.top && event.clientY < bounds.top + scroller.clientHeight) {
     const point = boardPoint(event);
-    place(previous.button, containedPosition(point.x, point.y));
+    if (point.x >= 0 && point.x <= board.clientWidth && point.y >= 0 && point.y <= board.clientHeight) {
+      place(previous.button, containedPosition(point.x, point.y));
+    }
   }
 }
 
@@ -477,7 +527,7 @@ board.addEventListener('pointerleave', () => {
   previewPoint = null;
   renderPreview();
 });
-board.addEventListener('click', event => {
+scroller.addEventListener('click', event => {
   const terminal = event.target.closest('[data-terminal]');
   const part = event.target.closest('[data-part]');
   const wire = event.target.closest('[data-wire]');
@@ -552,6 +602,13 @@ document.addEventListener('keydown', event => {
   }
 });
 disconnectWire.addEventListener('click', removeSelected);
+zoomOut.addEventListener('click', () => stepScale(.8));
+zoomIn.addEventListener('click', () => stepScale(1.25));
+get('zoom-fit').addEventListener('click', () => {
+  followFit = true;
+  resizeBoard();
+  scroller.scrollTo(0, 0);
+});
 get('load-example').addEventListener('click', loadExample);
 get('clear').addEventListener('click', () => {
   parts = [];
@@ -560,3 +617,4 @@ get('clear').addEventListener('click', () => {
 });
 
 loadExample();
+new ResizeObserver(resizeBoard).observe(scroller);

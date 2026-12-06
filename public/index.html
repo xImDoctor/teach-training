@@ -39,6 +39,11 @@
         <div id="palette" class="palette"></div>
       </aside>
 
+      <aside class="card details" aria-labelledby="inspector-title">
+        <div class="panel-heading"><h2 id="inspector-title">Настройки</h2></div>
+        <div id="inspector" class="inspector"></div>
+      </aside>
+
       <section class="card workbench" aria-labelledby="workbench-title">
         <div class="workbench-heading">
           <div class="workbench-title">
@@ -51,22 +56,27 @@
             <button type="button" id="clear" class="toolbar-button muted-button">Очистить</button>
           </div>
         </div>
-        <div id="board-scroll" class="board-scroll" tabindex="0" aria-label="Рабочее поле схемы">
-          <div id="board" class="board">
-            <svg id="wires" class="wires" aria-label="Провода"></svg>
-            <div id="parts" class="parts"></div>
-            <p id="empty-board" class="empty-board" hidden>Добавьте элемент из панели слева.</p>
-          </div>
-        </div>
-        <div class="workbench-footer">
+        <div class="workbench-tools">
           <p id="wire-hint" class="wire-hint" aria-live="polite">Нажмите две клеммы для соединения. Для отсоединения выберите провод.</p>
         </div>
+        <div id="board-scroll" class="board-scroll" tabindex="0" aria-label="Рабочее поле схемы" aria-describedby="wire-hint">
+          <p id="empty-board" class="empty-board" hidden>Добавьте элемент из панели «Элементы».</p>
+          <div id="board-extent" class="board-extent">
+            <div id="board" class="board">
+              <svg id="wires" class="wires" aria-label="Провода"></svg>
+              <div id="parts" class="parts"></div>
+            </div>
+          </div>
+        </div>
+        <div class="workbench-zoom">
+          <div class="zoom-controls" role="group" aria-label="Масштаб схемы">
+            <button type="button" class="toolbar-button muted-button zoom-step" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
+            <output id="zoom-level" aria-label="Текущий масштаб">100%</output>
+            <button type="button" class="toolbar-button muted-button zoom-step" id="zoom-in" aria-label="Увеличить масштаб">+</button>
+            <button type="button" class="toolbar-button muted-button" id="zoom-fit">Вписать</button>
+          </div>
+        </div>
       </section>
-
-      <aside class="card details" aria-labelledby="inspector-title">
-        <div class="panel-heading"><h2 id="inspector-title">Настройки</h2></div>
-        <div id="inspector" class="inspector"></div>
-      </aside>
     </div>
   </main>
   <noscript>Для работы симулятора нужен JavaScript.</noscript>
