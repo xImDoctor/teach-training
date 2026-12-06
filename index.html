@@ -12,18 +12,29 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none"><path d="m13 2-8 12h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-        </span>
-        <div>
-          <span>Виртуальная лаборатория</span>
-          <span class="brand-separator" aria-hidden="true">·</span>
-          <h1>Электрические цепи</h1>
-        </div>
-      </div>
+      <details class="topic-picker">
+        <summary>
+          <h1 class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="m13 2-8 12h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+            </span>
+            <span>
+              <span>Виртуальная лаборатория</span>
+              <span class="brand-separator" aria-hidden="true">·</span>
+              <span id="topic-title">Электрические цепи</span>
+            </span>
+            <svg class="topic-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </h1>
+        </summary>
+        <nav class="topic-menu" aria-label="Темы лаборатории">
+          <a href="./" id="dc-topic-link" aria-current="page">Электрические цепи</a>
+          <a href="./?topic=ac" id="ac-topic-link">Переменный ток</a>
+        </nav>
+      </details>
       <div class="header-actions">
-        <span class="subject">Физика <span aria-hidden="true">/</span> Постоянный ток</span>
+        <span class="subject">Физика <span aria-hidden="true">/</span> <span id="topic-subject">Постоянный ток</span></span>
         <button type="button" id="theme-toggle" class="toolbar-button theme-toggle icon-button" aria-label="Тёмная тема" aria-pressed="false">
           <svg class="mobile-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/>
@@ -107,6 +118,32 @@
         </div>
       </section>
     </div>
+    <section id="oscillation-lab" class="oscillation-lab" aria-labelledby="oscillation-title" hidden>
+      <div class="oscillation-heading">
+        <h2 id="oscillation-title">Графики колебаний</h2>
+        <p>Перед запуском конденсатор заряжен до 1 В. Между подписанными делениями по обеим осям — две клетки. Амплитуда энергии отсчитывается от её среднего значения.</p>
+      </div>
+      <p id="oscillation-placeholder" class="card oscillation-placeholder">Выберите ключ на схеме и нажмите «Замкнуть ключ».</p>
+      <div id="oscillation-results" hidden>
+        <div class="card oscillation-controls">
+          <label class="compare-toggle">
+            <input id="compare-charge" type="checkbox">
+            Сравнить заряд при другой ёмкости
+          </label>
+          <label id="comparison-field" class="comparison-field" hidden>
+            Ёмкость C₂, Ф
+            <input id="comparison-capacitance" type="number" min="0.01" max="100" step="0.01" value="0.5" required>
+          </label>
+          <label class="oscillation-time">
+            Время
+            <input id="oscillation-time" type="range" min="0" max="1" step="any" value="0">
+            <output id="oscillation-time-value" for="oscillation-time">0 с</output>
+          </label>
+          <p id="previous-experiment" class="previous-experiment" hidden></p>
+        </div>
+        <div class="oscillation-charts" id="oscillation-charts"></div>
+      </div>
+    </section>
   </main>
   <noscript>Для работы симулятора нужен JavaScript.</noscript>
 </body>

@@ -1,4 +1,6 @@
 import { solveCircuit } from './circuit.js';
+import { readOscillationCircuit } from './oscillations.js';
+import { createOscillationView } from './oscillation-charts.js';
 
 const specs = {
   source: { name: 'Источник 12 В', symbol: '<path d="M2 12h11m0-7v14m6-11v8m0-4h11"/>', polar: true },
@@ -8,6 +10,10 @@ const specs = {
   voltmeter: { name: 'Вольтметр', unit: 'В', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="m12.5 8 3.5 8 3.5-8M2 12h6m16 0h6"/>' },
   switch: { name: 'Ключ', symbol: '<path d="M2 12h7m14 0h7M9 12l13-7"/><circle cx="9" cy="12" r="1.3"/><circle cx="23" cy="12" r="1.3"/>' },
   rheostat: { name: 'Реостат', resistance: 6, symbol: '<path d="M2 12h5m18 0h5M9 21 23 3m-6 1 6-1-1 6"/><rect x="7" y="7" width="18" height="10" rx="1"/>' },
+  capacitor: { name: 'Конденсатор', parameter: 'capacitance', quantity: 'Ёмкость', parameterUnit: 'Ф', initial: .25,
+    symbol: '<path d="M2 12h11m0-7v14m6-14v14m0-7h11"/>' },
+  inductor: { name: 'Катушка', parameter: 'inductance', quantity: 'Индуктивность', parameterUnit: 'Гн', initial: 1,
+    symbol: '<path d="M2 12h4a2.5 4 0 0 1 5 0 2.5 4 0 0 1 5 0 2.5 4 0 0 1 5 0 2.5 4 0 0 1 5 0h4"/>' },
 };
 const closedSwitch = '<path d="M2 12h28"/><circle cx="9" cy="12" r="1.3"/><circle cx="23" cy="12" r="1.3"/>';
 const resistors = [1, 2, 4, 8, 10];
@@ -30,6 +36,45 @@ const zoomOut = get('zoom-out');
 const zoomIn = get('zoom-in');
 const zoomLevel = get('zoom-level');
 const compactLayout = matchMedia('(max-width: 760px)');
+const topicPicker = document.querySelector('.topic-picker');
+const topicMenu = topicPicker.querySelector('.topic-menu');
+const topicTitle = get('topic-title');
+const acTopic = new URLSearchParams(location.search).get('topic') === 'ac';
+const oscillationLab = get('oscillation-lab');
+const renderOscillation = acTopic ? createOscillationView(oscillationLab) : null;
+
+if (acTopic) {
+  document.body.dataset.topic = 'ac';
+  document.title = 'Виртуальная лаборатория · Переменный ток';
+  topicTitle.textContent = 'Переменный ток';
+  get('topic-subject').textContent = 'Электромагнитные колебания';
+  get('dc-topic-link').removeAttribute('aria-current');
+  get('ac-topic-link').setAttribute('aria-current', 'page');
+  oscillationLab.hidden = false;
+}
+
+function positionTopicMenu() {
+  if (!topicPicker.open) return;
+  const titleStart = topicTitle.getClientRects()[0];
+  const title = topicTitle.getBoundingClientRect();
+  const picker = topicPicker.getBoundingClientRect();
+  const rightLimit = document.documentElement.clientWidth - topicMenu.offsetWidth - 16;
+  topicMenu.style.left = `${Math.max(0, Math.min(titleStart.left, rightLimit) - picker.left)}px`;
+  topicMenu.style.top = `${title.bottom - picker.top + 8}px`;
+}
+
+topicPicker.addEventListener('toggle', positionTopicMenu);
+window.addEventListener('resize', positionTopicMenu);
+
+topicPicker.addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (!link) return;
+  topicPicker.open = false;
+  if (link.hasAttribute('aria-current')) {
+    event.preventDefault();
+    topicPicker.querySelector('summary').focus();
+  }
+});
 
 let savedTheme;
 try {
@@ -129,7 +174,7 @@ function paletteButton(type, resistance) {
   return `<button type="button" class="palette-button" data-add="${type}" aria-label="${name}">${icon(symbol, 'palette-svg')}${label}</button>`;
 }
 
-palette.innerHTML = paletteButton('source') + `
+palette.innerHTML = acTopic ? ['capacitor', 'inductor', 'switch'].map(type => paletteButton(type)).join('') : paletteButton('source') + `
   <fieldset class="resistor-group">
     <legend>${icon(specs.resistor.symbol, 'palette-svg')} Резисторы, Ом</legend>
     <div class="resistor-options">${resistors.map(value => paletteButton('resistor', value)).join('')}</div>
@@ -140,7 +185,10 @@ function partName(part) {
 }
 
 function makePart(type, x, y, resistance = specs[type].resistance) {
-  return { id: `p${++serial}`, type, x, y, resistance, closed: false, flipped: false };
+  const part = { id: `p${++serial}`, type, x, y, resistance, closed: false, flipped: false };
+  const { parameter, initial } = specs[type];
+  if (parameter) part[parameter] = initial;
+  return part;
 }
 
 function makeWire(a, b) {
@@ -149,6 +197,19 @@ function makeWire(a, b) {
 
 function loadExample() {
   const offset = Math.max(0, (scroller.offsetWidth - 680) / 2);
+  if (acTopic) {
+    const capacitor = makePart('capacitor', 250 + offset, 103);
+    const key = makePart('switch', 506 + offset, 103);
+    const inductor = makePart('inductor', 378 + offset, 312);
+    parts = [capacitor, inductor, key];
+    wires = [
+      makeWire(capacitor.id + ':b', key.id + ':a'),
+      makeWire(key.id + ':b', inductor.id + ':b'),
+      makeWire(inductor.id + ':a', capacitor.id + ':a'),
+    ];
+    resetView();
+    return;
+  }
   const battery = makePart('source', 348 + offset, 103);
   const ammeter = makePart('ammeter', 205 + offset, 251);
   const resistor = makePart('resistor', 475 + offset, 251, 4);
@@ -260,26 +321,40 @@ function displayReading(reading, unit) {
   return `${number.format(Math.abs(reading) < .0005 ? 0 : reading)} ${unit}`;
 }
 
-function updateReadings() {
-  const result = solveCircuit(parts, wires);
-  const hasSource = parts.some(part => part.type === 'source');
-  const status = result.status === 'short' ? 'Короткое замыкание'
-    : result.status === 'conflict' ? 'Источники подключены несовместимо'
-      : hasSource ? 'Показания рассчитаны' : 'Нет источника питания';
-  circuitStatus.dataset.state = result.status !== 'ok' ? 'short' : (hasSource ? 'ok' : 'idle');
+function updateReadings(preview = false) {
+  const result = acTopic ? readOscillationCircuit(parts, wires) : solveCircuit(parts, wires);
+  let status;
+  if (acTopic) {
+    status = {
+      missing: 'Добавьте конденсатор, катушку и ключ',
+      invalid: 'Соедините элементы в один контур',
+      open: 'Ключ разомкнут',
+      running: 'Колебания рассчитаны',
+    }[result.status];
+    circuitStatus.dataset.state = result.status === 'running' ? 'running' : 'idle';
+    const topology = parts.map(part => part.id).join(',') + '|' + wires.map(wire => wire.id).join(',');
+    renderOscillation(result, topology, preview);
+  } else {
+    const hasSource = parts.some(part => part.type === 'source');
+    status = result.status === 'short' ? 'Короткое замыкание'
+      : result.status === 'conflict' ? 'Источники подключены несовместимо'
+        : hasSource ? 'Показания рассчитаны' : 'Нет источника питания';
+    circuitStatus.dataset.state = result.status !== 'ok' ? 'short' : (hasSource ? 'ok' : 'idle');
+  }
   if (circuitStatus.textContent !== status) circuitStatus.textContent = status;
   for (const element of partLayer.children) {
     const part = partAt(element.dataset.part);
-    const { unit } = specs[part.type];
-    const reading = result.readings.get(part.id);
+    const { unit, parameter, parameterUnit } = specs[part.type];
+    const reading = result.readings?.get(part.id);
     let value;
     if (unit) value = displayReading(reading, unit);
     else if (part.type === 'source') value = '12 В';
     else if (part.type === 'switch') value = part.closed ? 'Замкнут' : 'Разомкнут';
+    else if (parameter) value = `${number.format(part[parameter])} ${parameterUnit}`;
     else value = `${number.format(part.resistance)} Ом`;
     const label = element.querySelector('.part-value');
     label.textContent = value;
-    if (unit) element.querySelector('.part-body').setAttribute('aria-label', `${partName(part)}: ${value}`);
+    if (unit || parameter) element.querySelector('.part-body').setAttribute('aria-label', `${partName(part)}: ${value}`);
     if (part.type === 'lamp') element.dataset.lit = Math.abs(reading) > 1e-8;
     if (part.type === 'switch') {
       element.querySelector('.part-icon').innerHTML = schematicIcon(part);
@@ -289,6 +364,11 @@ function updateReadings() {
 
 function updateSelection() {
   disconnectWire.disabled = selection?.kind !== 'wire';
+  if (acTopic) {
+    for (const button of palette.querySelectorAll('[data-add]')) {
+      button.disabled = parts.some(part => part.type === button.dataset.add);
+    }
+  }
   const connected = new Set(wires.flatMap(wire => [wire.a, wire.b]));
   for (const element of partLayer.children) {
     element.querySelector('[data-part-body]').setAttribute('aria-pressed', selection?.id === element.dataset.part);
@@ -317,12 +397,12 @@ function renderInspector() {
   let settings = '';
   if (part.type === 'lamp') {
     settings = `<label class="inspector-field">Сопротивление, Ом
-      <input type="number" min="0.1" max="1000" step="0.1" value="${part.resistance}" data-resistance-input required>
+      <input type="number" min="0.1" max="1000" step="0.1" value="${part.resistance}" data-parameter="resistance" required>
       <span>От 0,1 до 1000 Ом.</span>
     </label>`;
   }
   if (part.type === 'rheostat') {
-    const attributes = `min="0.1" max="30" step="0.1" value="${part.resistance}" data-resistance-input`;
+    const attributes = `min="0.1" max="30" step="0.1" value="${part.resistance}" data-parameter="resistance"`;
     settings = `<label class="inspector-field">Сопротивление, Ом
       <input type="number" ${attributes} required>
       <span>От 0,1 до 30 Ом.</span>
@@ -331,6 +411,13 @@ function renderInspector() {
   }
   if (part.type === 'switch') {
     settings = `<button type="button" class="toolbar-button" data-toggle>${part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ'}</button>`;
+  }
+  const { parameter, quantity, parameterUnit } = specs[part.type];
+  if (parameter) {
+    settings = `<label class="inspector-field">${quantity}, ${parameterUnit}
+      <input type="number" min="0.01" max="100" step="0.01" value="${part[parameter]}" data-parameter="${parameter}" required>
+      <span>От 0,01 до 100 ${parameterUnit}.</span>
+    </label>`;
   }
   if (specs[part.type].polar) {
     settings = `<button type="button" class="toolbar-button" data-flip aria-pressed="${part.flipped}">Перевернуть клеммы</button>`;
@@ -436,6 +523,7 @@ function nextPosition() {
 }
 
 function place(button, { x, y } = nextPosition()) {
+  if (button.disabled) return;
   const { add: type, resistance } = button.dataset;
   const part = makePart(type, x, y, resistance ? Number(resistance) : undefined);
   parts.push(part);
@@ -458,7 +546,7 @@ function movePart(part, element, point) {
 function beginDrag(event) {
   if (!event.isPrimary || event.button !== 0) return;
   const button = event.target.closest('[data-add], [data-part-body]');
-  if (!button) return;
+  if (!button || button.disabled) return;
   const element = button.closest('[data-part]');
   const part = element ? partAt(element.dataset.part) : null;
   const point = boardPoint(event);
@@ -519,6 +607,7 @@ document.addEventListener('pointerup', finishDrag);
 document.addEventListener('pointercancel', finishDrag);
 document.addEventListener('click', event => {
   if (suppressClick) event.stopPropagation();
+  if (topicPicker.open && !topicPicker.contains(event.target)) topicPicker.open = false;
 }, true);
 
 palette.addEventListener('click', event => {
@@ -569,19 +658,22 @@ board.addEventListener('keydown', event => {
 
 inspector.addEventListener('input', event => {
   const input = event.target;
-  if (!input.matches('[data-resistance-input]') || !input.validity.valid) return;
+  const { parameter } = input.dataset;
+  if (!parameter || !input.validity.valid) return;
   const part = partAt(selection.id);
-  part.resistance = input.valueAsNumber;
-  for (const other of inspector.querySelectorAll('[data-resistance-input]')) {
+  part[parameter] = input.valueAsNumber;
+  for (const other of inspector.querySelectorAll(`[data-parameter="${parameter}"]`)) {
     if (other !== input) other.value = input.value;
   }
-  updateReadings();
+  updateReadings(true);
 });
 inspector.addEventListener('focusout', event => {
   const input = event.target;
-  if (input.matches('[data-resistance-input]') && !input.validity.valid) {
-    input.value = partAt(selection.id).resistance;
-  }
+  const { parameter } = input.dataset;
+  const part = selection?.kind === 'part' ? partAt(selection.id) : null;
+  if (!parameter || !part) return;
+  if (!input.validity.valid) input.value = part[parameter];
+  if (acTopic) updateReadings();
 });
 inspector.addEventListener('click', event => {
   if (event.target.closest('[data-remove]')) removeSelected();
@@ -603,7 +695,14 @@ inspector.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') cancelWire();
+  if (event.key === 'Escape') {
+    if (topicPicker.open) {
+      topicPicker.open = false;
+      topicPicker.querySelector('summary').focus();
+      return;
+    }
+    cancelWire();
+  }
   if (event.key === 'Delete' && !event.target.matches('input, textarea, [contenteditable]') && selection) {
     event.preventDefault();
     removeSelected();
