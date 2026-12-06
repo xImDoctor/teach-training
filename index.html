@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Учебный симулятор электрических цепей постоянного тока.">
+  <title>Электрические цепи · Виртуальная лаборатория</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e655e'/%3E%3Cpath d='M18 5 9 18h6l-1 9 9-13h-6z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="m13 2-8 12h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </span>
+        <span>Виртуальная лаборатория</span>
+      </div>
+      <span class="subject">Физика <span aria-hidden="true">/</span> Постоянный ток</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <h1>Электрические цепи</h1>
+      <p>Соберите схему и измерьте ток и напряжение на её участке.</p>
+    </div>
+
+    <div class="workspace">
+      <aside class="card palette-card" aria-labelledby="palette-title">
+        <div class="panel-heading">
+          <h2 id="palette-title">Элементы</h2>
+          <p>Перетащите на поле или нажмите.</p>
+        </div>
+        <div id="palette" class="palette"></div>
+      </aside>
+
+      <section class="card workbench" aria-labelledby="workbench-title">
+        <div class="workbench-heading">
+          <div class="workbench-title">
+            <h2 id="workbench-title">Схема</h2>
+            <output id="circuit-status" class="circuit-status" aria-live="polite"></output>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="load-example" class="toolbar-button">Загрузить пример</button>
+            <button type="button" id="clear" class="toolbar-button muted-button">Очистить</button>
+          </div>
+        </div>
+        <div id="board-scroll" class="board-scroll" tabindex="0" aria-label="Рабочее поле схемы">
+          <div id="board" class="board">
+            <svg id="wires" class="wires" aria-label="Провода"></svg>
+            <div id="parts" class="parts"></div>
+            <p id="empty-board" class="empty-board" hidden>Добавьте элемент из панели слева.</p>
+          </div>
+        </div>
+        <div class="workbench-footer">
+          <p id="wire-hint" class="wire-hint" aria-live="polite">Нажмите на две клеммы, чтобы соединить их.</p>
+        </div>
+      </section>
+
+      <aside class="details" aria-label="Настройки и измерения">
+        <section class="card inspector-card">
+          <div class="panel-heading"><h2>Настройки</h2></div>
+          <div id="inspector" class="inspector"></div>
+        </section>
+        <section class="card guide">
+          <h2>Сопротивление участка</h2>
+          <ol>
+            <li>Включите амперметр последовательно с участком.</li>
+            <li>Подключите вольтметр к концам этого участка.</li>
+            <li>При ненулевом токе разделите модуль напряжения на модуль силы тока.</li>
+          </ol>
+          <p class="formula"><span>R = U / I</span><span>Ом = В / А</span></p>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <noscript>Для работы симулятора нужен JavaScript.</noscript>
+</body>
+</html>
