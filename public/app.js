@@ -1,0 +1,515 @@
+import { solveCircuit } from './circuit.js';
+
+const specs = {
+  source: { name: 'Источник 12 В', symbol: '<path d="M3 12h10m0-7v14m6-11v8m0-4h10"/>', polar: true },
+  resistor: { name: 'Резистор', symbol: '<path d="M2 12h5m18 0h5"/><rect x="7" y="7" width="18" height="10" rx="1"/>' },
+  lamp: { name: 'Лампа', resistance: 6, symbol: '<circle cx="16" cy="12" r="8"/><path class="lamp-rays" d="m11 7 10 10M21 7 11 17M2 12h6m16 0h6"/>' },
+  ammeter: { name: 'Амперметр', unit: 'А', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="M12.5 16 16 8l3.5 8m-5.8-2.8h4.6M2 12h6m16 0h6"/>' },
+  voltmeter: { name: 'Вольтметр', unit: 'В', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="m12.5 8 3.5 8 3.5-8M2 12h6m16 0h6"/>' },
+  switch: { name: 'Ключ', symbol: '<path d="M2 13h7m14 0h7M9 13l13-7"/><circle cx="9" cy="13" r="1.3"/><circle cx="23" cy="13" r="1.3"/>' },
+  rheostat: { name: 'Реостат', resistance: 6, symbol: '<path d="M2 14h5m18 0h5M9 21 23 3m-6 1 6-1-1 6"/><rect x="7" y="9" width="18" height="10" rx="1"/>' },
+};
+const closedSwitch = '<path d="M2 13h28"/><circle cx="9" cy="13" r="1.3"/><circle cx="23" cy="13" r="1.3"/>';
+const resistors = [1, 2, 4, 8, 10];
+const terminalDistance = 72;
+const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+const get = id => document.getElementById(id);
+const palette = get('palette');
+const board = get('board');
+const scroller = get('board-scroll');
+const partLayer = get('parts');
+const wireLayer = get('wires');
+const inspector = get('inspector');
+const circuitStatus = get('circuit-status');
+const wireHint = get('wire-hint');
+
+let parts = [];
+let wires = [];
+let serial = 0;
+let selection = null;
+let pendingTerminal = null;
+let previewPoint = null;
+let drag = null;
+let suppressClick = false;
+let dragGhost = null;
+
+function icon(symbol, className) {
+  return `<svg class="${className}" viewBox="0 0 32 24" fill="none" stroke="currentColor"
+    stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbol}</svg>`;
+}
+
+function paletteButton(type, resistance) {
+  const { name, symbol } = specs[type];
+  if (resistance) {
+    return `<button type="button" class="palette-button" data-add="resistor" data-resistance="${resistance}"
+      aria-label="Резистор ${resistance} Ом" title="${resistance} Ом">${resistance}</button>`;
+  }
+  return `<button type="button" class="palette-button" data-add="${type}">${icon(symbol, 'palette-svg')}${name}</button>`;
+}
+
+palette.innerHTML = paletteButton('source') + `
+  <fieldset class="resistor-group">
+    <legend>${icon(specs.resistor.symbol, 'palette-svg')} Резисторы, Ом</legend>
+    <div class="resistor-options">${resistors.map(value => paletteButton('resistor', value)).join('')}</div>
+  </fieldset>` + ['lamp', 'ammeter', 'voltmeter', 'switch', 'rheostat'].map(type => paletteButton(type)).join('');
+
+function partName(part) {
+  return part.type === 'resistor' ? `Резистор ${part.resistance} Ом` : specs[part.type].name;
+}
+
+function makePart(type, x, y, resistance = specs[type].resistance) {
+  return { id: `p${++serial}`, type, x, y, resistance, closed: false };
+}
+
+function makeWire(a, b) {
+  return { id: `w${++serial}`, a, b };
+}
+
+function loadExample() {
+  const offset = Math.max(0, (board.clientWidth - 680) / 2);
+  const battery = makePart('source', 348 + offset, 103);
+  const ammeter = makePart('ammeter', 205 + offset, 251);
+  const resistor = makePart('resistor', 475 + offset, 251, 4);
+  const key = makePart('switch', 540 + offset, 103);
+  const voltmeter = makePart('voltmeter', 475 + offset, 400);
+  key.closed = true;
+  parts = [battery, ammeter, resistor, key, voltmeter];
+  wires = [
+    makeWire(battery.id + ':a', ammeter.id + ':a'),
+    makeWire(ammeter.id + ':b', resistor.id + ':a'),
+    makeWire(resistor.id + ':b', key.id + ':b'),
+    makeWire(key.id + ':a', battery.id + ':b'),
+    makeWire(resistor.id + ':a', voltmeter.id + ':a'),
+    makeWire(resistor.id + ':b', voltmeter.id + ':b'),
+  ];
+  resetView();
+}
+
+function resetView() {
+  selection = null;
+  pendingTerminal = null;
+  previewPoint = null;
+  scroller.scrollTo(0, 0);
+  render();
+}
+
+function partAt(id) {
+  return parts.find(part => part.id === id);
+}
+
+function terminalName(terminal) {
+  const [id, side] = terminal.split(':');
+  const part = partAt(id);
+  const qualifier = specs[part.type].polar
+    ? (side === 'a' ? 'плюс' : 'минус')
+    : (side === 'a' ? 'левая' : 'правая');
+  return `${partName(part)}, клемма ${qualifier}`;
+}
+
+function partMarkup(part) {
+  const { name, symbol, polar } = specs[part.type];
+  const terminal = side => {
+    const key = `${part.id}:${side}`;
+    return `<button type="button" class="terminal terminal-${side}" data-terminal="${key}"
+      aria-label="${terminalName(key)}" aria-pressed="false">${polar
+        ? `<span class="terminal-sign" aria-hidden="true">${side === 'a' ? '+' : '−'}</span>`
+        : ''}</button>`;
+  };
+  return `<div class="part" data-part="${part.id}" data-type="${part.type}" style="left:${part.x}px;top:${part.y}px">
+    <button class="part-body" type="button" data-part-body aria-label="${partName(part)}" aria-pressed="false">
+      <span class="part-name">${part.type === 'source' ? 'Источник' : name}</span>
+      <span class="part-icon">${icon(part.closed ? closedSwitch : symbol, 'part-svg')}</span>
+      <span class="part-value"></span>
+    </button>
+    ${terminal('a')}${terminal('b')}
+  </div>`;
+}
+
+function locateTerminal(terminal) {
+  const [id, side] = terminal.split(':');
+  const part = partAt(id);
+  const direction = side === 'a' ? -1 : 1;
+  return { x: part.x + direction * terminalDistance, y: part.y, direction };
+}
+
+function wirePath(a, b) {
+  let elbow;
+  if (a.direction === b.direction) {
+    elbow = a.direction === -1 ? Math.min(a.x, b.x) - 24 : Math.max(a.x, b.x) + 24;
+    elbow = Math.max(4, Math.min(board.clientWidth - 4, elbow));
+  } else if ((b.x - a.x) * a.direction >= 0) {
+    elbow = (a.x + b.x) / 2;
+  } else {
+    const from = Math.max(4, Math.min(board.clientWidth - 4, a.x + 18 * a.direction));
+    const to = Math.max(4, Math.min(board.clientWidth - 4, b.x + 18 * b.direction));
+    const lowerY = Math.max(a.y, b.y) + 48;
+    const middleY = Math.abs(b.y - a.y) > 24 ? (a.y + b.y) / 2
+      : (lowerY < board.clientHeight ? lowerY : Math.min(a.y, b.y) - 48);
+    return `M ${a.x} ${a.y} H ${from} V ${middleY} H ${to} V ${b.y} H ${b.x}`;
+  }
+  return `M ${a.x} ${a.y} H ${elbow} V ${b.y} H ${b.x}`;
+}
+
+function renderWires() {
+  wireLayer.innerHTML = wires.map(wire => {
+    const path = wirePath(locateTerminal(wire.a), locateTerminal(wire.b));
+    return `<g class="wire" role="button" tabindex="0" data-wire="${wire.id}"
+      aria-label="Провод: ${terminalName(wire.a)} — ${terminalName(wire.b)}"
+      aria-pressed="${selection?.id === wire.id}">
+      <path class="wire-line" d="${path}"/><path class="wire-hit" d="${path}"/>
+    </g>`;
+  }).join('') + '<path class="wire-preview" aria-hidden="true"/>';
+  renderPreview();
+}
+
+function renderPreview() {
+  const preview = wireLayer.querySelector('.wire-preview');
+  if (pendingTerminal && previewPoint) {
+    const start = locateTerminal(pendingTerminal);
+    preview.setAttribute('d', wirePath(start, { ...previewPoint, direction: -start.direction }));
+  } else {
+    preview.removeAttribute('d');
+  }
+}
+
+function displayReading(reading, unit) {
+  if (!Number.isFinite(reading)) return '—';
+  return `${number.format(Math.abs(reading) < .0005 ? 0 : reading)} ${unit}`;
+}
+
+function updateReadings() {
+  const result = solveCircuit(parts, wires);
+  const hasSource = parts.some(part => part.type === 'source');
+  const status = result.status === 'short' ? 'Короткое замыкание'
+    : result.status === 'conflict' ? 'Источники подключены несовместимо'
+      : hasSource ? 'Показания рассчитаны' : 'Нет источника питания';
+  circuitStatus.dataset.state = result.status !== 'ok' ? 'short' : (hasSource ? 'ok' : 'idle');
+  if (circuitStatus.textContent !== status) circuitStatus.textContent = status;
+  for (const element of partLayer.children) {
+    const part = partAt(element.dataset.part);
+    const { unit } = specs[part.type];
+    const reading = result.readings.get(part.id);
+    let value;
+    if (unit) value = displayReading(reading, unit);
+    else if (part.type === 'source') value = '12 В';
+    else if (part.type === 'switch') value = part.closed ? 'Замкнут' : 'Разомкнут';
+    else value = `${number.format(part.resistance)} Ом`;
+    const label = element.querySelector('.part-value');
+    label.textContent = value;
+    if (unit) element.querySelector('.part-body').setAttribute('aria-label', `${partName(part)}: ${value}`);
+    if (part.type === 'lamp') element.dataset.lit = Math.abs(reading) > 1e-8;
+    if (part.type === 'switch') {
+      element.querySelector('.part-icon').innerHTML = icon(part.closed ? closedSwitch : specs.switch.symbol, 'part-svg');
+    }
+  }
+}
+
+function updateSelection() {
+  const connected = new Set(wires.flatMap(wire => [wire.a, wire.b]));
+  for (const element of partLayer.children) {
+    element.querySelector('[data-part-body]').setAttribute('aria-pressed', selection?.id === element.dataset.part);
+    for (const terminal of element.querySelectorAll('[data-terminal]')) {
+      terminal.dataset.connected = connected.has(terminal.dataset.terminal);
+      terminal.setAttribute('aria-pressed', pendingTerminal === terminal.dataset.terminal);
+    }
+  }
+  for (const element of wireLayer.querySelectorAll('[data-wire]')) {
+    element.setAttribute('aria-pressed', selection?.id === element.dataset.wire);
+  }
+}
+
+function renderInspector() {
+  if (!selection) {
+    inspector.innerHTML = '<p>Выберите элемент или провод на схеме.</p>';
+    return;
+  }
+  if (selection.kind === 'wire') {
+    const wire = wires.find(item => item.id === selection.id);
+    inspector.innerHTML = `<strong class="inspector-label">Провод</strong>
+      <p>${terminalName(wire.a)}<br>${terminalName(wire.b)}</p>
+      <button type="button" class="toolbar-button remove-button" data-remove>Удалить провод</button>`;
+    return;
+  }
+  const part = partAt(selection.id);
+  let settings = '';
+  if (part.type === 'lamp') {
+    settings = `<label class="inspector-field">Сопротивление, Ом
+      <input type="number" min="0.1" max="1000" step="0.1" value="${part.resistance}" data-resistance-input required>
+      <span>От 0,1 до 1000 Ом.</span>
+    </label>`;
+  }
+  if (part.type === 'rheostat') {
+    settings = `<label class="inspector-field">Сопротивление, Ом
+      <input type="range" min="0.1" max="30" step="0.1" value="${part.resistance}" data-resistance-input>
+      <output id="rheostat-value">${number.format(part.resistance)} Ом</output>
+    </label>`;
+  }
+  if (part.type === 'switch') {
+    settings = `<button type="button" class="toolbar-button" data-toggle>${part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ'}</button>`;
+  }
+  if (specs[part.type].unit) {
+    settings = '<p>Поменяйте клеммы местами, чтобы изменить знак показания.</p>';
+  }
+  inspector.innerHTML = `<strong class="inspector-label">${partName(part)}</strong>${settings}
+    <button type="button" class="toolbar-button remove-button" data-remove>Удалить элемент</button>`;
+}
+
+function render() {
+  partLayer.innerHTML = parts.map(partMarkup).join('');
+  get('empty-board').hidden = parts.length > 0;
+  renderWires();
+  updateSelection();
+  updateReadings();
+  renderInspector();
+  updateHint();
+}
+
+function updateHint(message = pendingTerminal
+  ? 'Выберите вторую клемму. Esc отменяет соединение.'
+  : 'Нажмите на две клеммы, чтобы соединить их.') {
+  if (wireHint.textContent !== message) wireHint.textContent = message;
+}
+
+function select(kind, id) {
+  selection = id ? { kind, id } : null;
+  updateSelection();
+  renderInspector();
+}
+
+function cancelWire() {
+  pendingTerminal = null;
+  previewPoint = null;
+  renderPreview();
+  updateSelection();
+  updateHint();
+}
+
+function connectTerminal(terminal) {
+  if (pendingTerminal === terminal) {
+    cancelWire();
+    return;
+  }
+  if (!pendingTerminal) {
+    pendingTerminal = terminal;
+    updateSelection();
+    updateHint();
+    return;
+  }
+  const duplicate = wires.some(wire => (wire.a === pendingTerminal && wire.b === terminal)
+    || (wire.b === pendingTerminal && wire.a === terminal));
+  if (!duplicate) wires.push(makeWire(pendingTerminal, terminal));
+  cancelWire();
+  if (duplicate) {
+    updateHint('Эти клеммы уже соединены.');
+    return;
+  }
+  renderWires();
+  updateSelection();
+  updateReadings();
+}
+
+function removeSelected() {
+  if (!selection) return;
+  const { kind, id } = selection;
+  if (kind === 'part') {
+    parts = parts.filter(part => part.id !== id);
+    wires = wires.filter(wire => !wire.a.startsWith(id + ':') && !wire.b.startsWith(id + ':'));
+  } else {
+    wires = wires.filter(wire => wire.id !== id);
+  }
+  selection = null;
+  pendingTerminal = null;
+  previewPoint = null;
+  render();
+  scroller.focus({ preventScroll: true });
+}
+
+function containedPosition(x, y) {
+  return {
+    x: Math.max(84, Math.min(board.clientWidth - 84, x)),
+    y: Math.max(39, Math.min(board.clientHeight - 39, y)),
+  };
+}
+
+function nextPosition() {
+  const width = Math.min(scroller.clientWidth, board.clientWidth);
+  const left = scroller.scrollLeft;
+  const columns = Math.max(1, Math.floor(width / 156));
+  const rows = Math.max(1, Math.floor(board.clientHeight / 82));
+  for (let i = 0; i < columns * rows; i++) {
+    const point = containedPosition(left + width * ((i % columns) + .5) / columns, 47 + Math.floor(i / columns) * 82);
+    if (!parts.some(part => Math.abs(part.x - point.x) < 144 && Math.abs(part.y - point.y) < 76)) return point;
+  }
+  return containedPosition(left + width / 2, board.clientHeight / 2);
+}
+
+function place(button, { x, y } = nextPosition()) {
+  const { add: type, resistance } = button.dataset;
+  const part = makePart(type, x, y, resistance ? Number(resistance) : undefined);
+  parts.push(part);
+  selection = { kind: 'part', id: part.id };
+  render();
+}
+
+function boardPoint(event) {
+  const bounds = board.getBoundingClientRect();
+  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+}
+
+function movePart(part, element, point) {
+  Object.assign(part, point);
+  element.style.left = `${part.x}px`;
+  element.style.top = `${part.y}px`;
+  renderWires();
+}
+
+function beginDrag(event) {
+  if (!event.isPrimary || event.button !== 0) return;
+  const button = event.target.closest('[data-add], [data-part-body]');
+  if (!button) return;
+  const element = button.closest('[data-part]');
+  const part = element ? partAt(element.dataset.part) : null;
+  const point = boardPoint(event);
+  drag = {
+    button, element, part, id: event.pointerId, x: event.clientX, y: event.clientY, active: false,
+    offsetX: part ? point.x - part.x : 0,
+    offsetY: part ? point.y - part.y : 0,
+  };
+}
+
+function trackDrag(event) {
+  if (drag?.id !== event.pointerId) return;
+  if (!drag.active) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+    drag.active = true;
+    drag.button.setPointerCapture(event.pointerId);
+    cancelWire();
+    if (drag.part) select('part', drag.part.id);
+    else {
+      dragGhost = document.createElement('span');
+      dragGhost.className = 'drag-ghost';
+      dragGhost.textContent = drag.button.getAttribute('aria-label') || drag.button.textContent.trim();
+      document.body.append(dragGhost);
+    }
+  }
+  if (drag.part) {
+    const point = boardPoint(event);
+    movePart(drag.part, drag.element, containedPosition(point.x - drag.offsetX, point.y - drag.offsetY));
+  } else {
+    dragGhost.style.left = `${event.clientX}px`;
+    dragGhost.style.top = `${event.clientY}px`;
+  }
+}
+
+function finishDrag(event) {
+  if (drag?.id !== event.pointerId) return;
+  const previous = drag;
+  drag = null;
+  if (!previous.active) return;
+  dragGhost?.remove();
+  dragGhost = null;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 0);
+  if (event.type === 'pointercancel' || previous.part) return;
+  const bounds = scroller.getBoundingClientRect();
+  if (event.clientX >= bounds.left && event.clientX < bounds.left + scroller.clientWidth
+    && event.clientY >= bounds.top && event.clientY < bounds.top + scroller.clientHeight) {
+    const point = boardPoint(event);
+    place(previous.button, containedPosition(point.x, point.y));
+  }
+}
+
+document.addEventListener('pointerdown', beginDrag);
+document.addEventListener('pointermove', trackDrag);
+document.addEventListener('pointerup', finishDrag);
+document.addEventListener('pointercancel', finishDrag);
+document.addEventListener('click', event => {
+  if (suppressClick) event.stopPropagation();
+}, true);
+
+palette.addEventListener('click', event => {
+  const button = event.target.closest('[data-add]');
+  if (button) place(button);
+});
+
+board.addEventListener('pointermove', event => {
+  if (!pendingTerminal || drag?.active) return;
+  previewPoint = boardPoint(event);
+  renderPreview();
+});
+board.addEventListener('pointerleave', () => {
+  previewPoint = null;
+  renderPreview();
+});
+board.addEventListener('click', event => {
+  const terminal = event.target.closest('[data-terminal]');
+  const part = event.target.closest('[data-part]');
+  const wire = event.target.closest('[data-wire]');
+  if (terminal) connectTerminal(terminal.dataset.terminal);
+  else {
+    cancelWire();
+    if (part) select('part', part.dataset.part);
+    else if (wire) select('wire', wire.dataset.wire);
+    else select(null, null);
+  }
+});
+
+board.addEventListener('keydown', event => {
+  const wire = event.target.closest('[data-wire]');
+  if (wire && ['Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    cancelWire();
+    select('wire', wire.dataset.wire);
+    return;
+  }
+  const partBody = event.target.closest('[data-part-body]');
+  if (!partBody) return;
+  const offsets = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] };
+  const offset = offsets[event.key];
+  if (!offset) return;
+  event.preventDefault();
+  const element = partBody.closest('[data-part]');
+  const part = partAt(element.dataset.part);
+  movePart(part, element, containedPosition(part.x + offset[0], part.y + offset[1]));
+});
+
+inspector.addEventListener('input', event => {
+  const input = event.target;
+  if (!input.matches('[data-resistance-input]') || !input.validity.valid) return;
+  const part = partAt(selection.id);
+  part.resistance = input.valueAsNumber;
+  if (part.type === 'rheostat') get('rheostat-value').value = `${number.format(part.resistance)} Ом`;
+  updateReadings();
+});
+inspector.addEventListener('change', event => {
+  const input = event.target;
+  if (input.matches('[data-resistance-input]') && !input.validity.valid) {
+    input.value = partAt(selection.id).resistance;
+  }
+});
+inspector.addEventListener('click', event => {
+  if (event.target.closest('[data-remove]')) removeSelected();
+  const toggle = event.target.closest('[data-toggle]');
+  if (toggle) {
+    const part = partAt(selection.id);
+    part.closed = !part.closed;
+    toggle.textContent = part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ';
+    updateReadings();
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') cancelWire();
+  if (event.key === 'Delete' && !event.target.matches('input, textarea, [contenteditable]') && selection) {
+    event.preventDefault();
+    removeSelected();
+  }
+});
+get('load-example').addEventListener('click', loadExample);
+get('clear').addEventListener('click', () => {
+  parts = [];
+  wires = [];
+  resetView();
+});
+
+loadExample();
