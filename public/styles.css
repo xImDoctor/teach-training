@@ -79,18 +79,17 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 
 .topbar { background: var(--surface); border-bottom: 1px solid var(--line); }
 .topbar-inner, .shell { max-width: 1600px; margin-inline: auto; padding-inline: clamp(16px, 3vw, 44px); }
-.topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 65px; }
+.topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 65px; padding-block: 6px; }
 .brand { display: flex; gap: 11px; align-items: center; font-weight: 720; }
 .brand-mark { display: grid; place-items: center; width: 35px; height: 35px; flex: none; border-radius: 10px; background: #0e655e; color: white; }
 .brand-mark svg { width: 21px; height: 21px; }
+.brand-separator { color: var(--accent); margin-inline: 3px; }
+.brand h1 { display: inline; font: inherit; }
 .header-actions { display: flex; align-items: center; gap: 14px; }
 .subject { color: var(--muted); font-size: .875rem; }
 .subject span { color: var(--accent); margin-inline: 5px; }
 .theme-toggle { white-space: nowrap; }
-.shell { padding-block: 29px 35px; }
-.intro { margin-bottom: 22px; }
-h1 { font-size: clamp(1.9rem, 3.2vw, 2.65rem); line-height: 1.13; font-weight: 760; letter-spacing: -.042em; }
-.intro p { color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.shell { padding-block: 18px; }
 h2 { font-size: 1.06rem; letter-spacing: -.015em; }
 
 .workspace { display: grid; grid-template-columns: 208px minmax(0, 1fr) 238px; gap: 16px; align-items: start; }
@@ -305,6 +304,20 @@ h2 { font-size: 1.06rem; letter-spacing: -.015em; }
 @media (max-width: 1160px) {
   .workspace { grid-template-columns: 186px minmax(0, 1fr); }
   .details { grid-column: 2; }
+}
+
+@media (min-width: 761px) and (min-height: 520px) {
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
+  .shell { display: grid; width: 100%; min-height: 0; }
+  .workspace { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .palette-card, .workbench, .details { max-height: 100%; }
+  .palette-card, .details { overflow: auto; }
+}
+
+@media (min-width: 761px) and (max-width: 1160px) and (min-height: 520px) {
+  .workspace { grid-template-rows: minmax(0, max-content) minmax(120px, 1fr); }
+  .workbench { grid-area: 1 / 2 / span 2; }
+  .details { grid-area: 2 / 1; }
 }
 
 @media (max-width: 760px) {
