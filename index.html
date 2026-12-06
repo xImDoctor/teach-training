@@ -18,7 +18,10 @@
         </span>
         <span>Виртуальная лаборатория</span>
       </div>
-      <span class="subject">Физика <span aria-hidden="true">/</span> Постоянный ток</span>
+      <div class="header-actions">
+        <span class="subject">Физика <span aria-hidden="true">/</span> Постоянный ток</span>
+        <button type="button" id="theme-toggle" class="toolbar-button theme-toggle" aria-pressed="false">Тёмная тема</button>
+      </div>
     </div>
   </header>
 
@@ -44,6 +47,7 @@
             <output id="circuit-status" class="circuit-status" aria-live="polite"></output>
           </div>
           <div class="toolbar">
+            <button type="button" id="disconnect-wire" class="toolbar-button muted-button" disabled>Отсоединить провод</button>
             <button type="button" id="load-example" class="toolbar-button">Загрузить пример</button>
             <button type="button" id="clear" class="toolbar-button muted-button">Очистить</button>
           </div>
@@ -56,24 +60,13 @@
           </div>
         </div>
         <div class="workbench-footer">
-          <p id="wire-hint" class="wire-hint" aria-live="polite">Нажмите на две клеммы, чтобы соединить их.</p>
+          <p id="wire-hint" class="wire-hint" aria-live="polite">Нажмите две клеммы для соединения. Для отсоединения выберите провод.</p>
         </div>
       </section>
 
-      <aside class="details" aria-label="Настройки и измерения">
-        <section class="card inspector-card">
-          <div class="panel-heading"><h2>Настройки</h2></div>
-          <div id="inspector" class="inspector"></div>
-        </section>
-        <section class="card guide">
-          <h2>Сопротивление участка</h2>
-          <ol>
-            <li>Включите амперметр последовательно с участком.</li>
-            <li>Подключите вольтметр к концам этого участка.</li>
-            <li>При ненулевом токе разделите модуль напряжения на модуль силы тока.</li>
-          </ol>
-          <p class="formula"><span>R = U / I</span><span>Ом = В / А</span></p>
-        </section>
+      <aside class="card details" aria-labelledby="inspector-title">
+        <div class="panel-heading"><h2 id="inspector-title">Настройки</h2></div>
+        <div id="inspector" class="inspector"></div>
       </aside>
     </div>
   </main>

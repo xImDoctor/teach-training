@@ -1,15 +1,15 @@
 import { solveCircuit } from './circuit.js';
 
 const specs = {
-  source: { name: 'Источник 12 В', symbol: '<path d="M3 12h10m0-7v14m6-11v8m0-4h10"/>', polar: true },
+  source: { name: 'Источник 12 В', symbol: '<path d="M2 12h11m0-7v14m6-11v8m0-4h11"/>', polar: true },
   resistor: { name: 'Резистор', symbol: '<path d="M2 12h5m18 0h5"/><rect x="7" y="7" width="18" height="10" rx="1"/>' },
   lamp: { name: 'Лампа', resistance: 6, symbol: '<circle cx="16" cy="12" r="8"/><path class="lamp-rays" d="m11 7 10 10M21 7 11 17M2 12h6m16 0h6"/>' },
   ammeter: { name: 'Амперметр', unit: 'А', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="M12.5 16 16 8l3.5 8m-5.8-2.8h4.6M2 12h6m16 0h6"/>' },
   voltmeter: { name: 'Вольтметр', unit: 'В', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="m12.5 8 3.5 8 3.5-8M2 12h6m16 0h6"/>' },
-  switch: { name: 'Ключ', symbol: '<path d="M2 13h7m14 0h7M9 13l13-7"/><circle cx="9" cy="13" r="1.3"/><circle cx="23" cy="13" r="1.3"/>' },
-  rheostat: { name: 'Реостат', resistance: 6, symbol: '<path d="M2 14h5m18 0h5M9 21 23 3m-6 1 6-1-1 6"/><rect x="7" y="9" width="18" height="10" rx="1"/>' },
+  switch: { name: 'Ключ', symbol: '<path d="M2 12h7m14 0h7M9 12l13-7"/><circle cx="9" cy="12" r="1.3"/><circle cx="23" cy="12" r="1.3"/>' },
+  rheostat: { name: 'Реостат', resistance: 6, symbol: '<path d="M2 12h5m18 0h5M9 21 23 3m-6 1 6-1-1 6"/><rect x="7" y="7" width="18" height="10" rx="1"/>' },
 };
-const closedSwitch = '<path d="M2 13h28"/><circle cx="9" cy="13" r="1.3"/><circle cx="23" cy="13" r="1.3"/>';
+const closedSwitch = '<path d="M2 12h28"/><circle cx="9" cy="12" r="1.3"/><circle cx="23" cy="12" r="1.3"/>';
 const resistors = [1, 2, 4, 8, 10];
 const terminalDistance = 72;
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
@@ -22,6 +22,26 @@ const wireLayer = get('wires');
 const inspector = get('inspector');
 const circuitStatus = get('circuit-status');
 const wireHint = get('wire-hint');
+const wireInstructions = wireHint.textContent;
+const disconnectWire = get('disconnect-wire');
+const themeToggle = get('theme-toggle');
+
+let savedTheme;
+try {
+  savedTheme = localStorage.getItem('circuit-theme');
+} catch {
+  // The theme can still be changed for the current page.
+}
+setTheme(savedTheme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeToggle.addEventListener('click', () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(theme);
+  try {
+    localStorage.setItem('circuit-theme', theme);
+  } catch {
+    // The active theme is already applied.
+  }
+});
 
 let parts = [];
 let wires = [];
@@ -33,9 +53,22 @@ let drag = null;
 let suppressClick = false;
 let dragGhost = null;
 
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute('aria-pressed', theme === 'dark');
+}
+
 function icon(symbol, className) {
   return `<svg class="${className}" viewBox="0 0 32 24" fill="none" stroke="currentColor"
     stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbol}</svg>`;
+}
+
+function schematicIcon(part) {
+  const symbol = part.closed ? closedSwitch : specs[part.type].symbol;
+  return `<svg class="part-svg" viewBox="0 0 72 32" fill="none" stroke="currentColor"
+    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M0 16h22m28 0h22"/><g transform="translate(20 4)">${symbol}</g>
+  </svg>`;
 }
 
 function paletteButton(type, resistance) {
@@ -58,7 +91,7 @@ function partName(part) {
 }
 
 function makePart(type, x, y, resistance = specs[type].resistance) {
-  return { id: `p${++serial}`, type, x, y, resistance, closed: false };
+  return { id: `p${++serial}`, type, x, y, resistance, closed: false, flipped: false };
 }
 
 function makeWire(a, b) {
@@ -107,7 +140,7 @@ function terminalName(terminal) {
 }
 
 function partMarkup(part) {
-  const { name, symbol, polar } = specs[part.type];
+  const { polar } = specs[part.type];
   const terminal = side => {
     const key = `${part.id}:${side}`;
     return `<button type="button" class="terminal terminal-${side}" data-terminal="${key}"
@@ -115,10 +148,10 @@ function partMarkup(part) {
         ? `<span class="terminal-sign" aria-hidden="true">${side === 'a' ? '+' : '−'}</span>`
         : ''}</button>`;
   };
-  return `<div class="part" data-part="${part.id}" data-type="${part.type}" style="left:${part.x}px;top:${part.y}px">
-    <button class="part-body" type="button" data-part-body aria-label="${partName(part)}" aria-pressed="false">
-      <span class="part-name">${part.type === 'source' ? 'Источник' : name}</span>
-      <span class="part-icon">${icon(part.closed ? closedSwitch : symbol, 'part-svg')}</span>
+  return `<div class="part" data-part="${part.id}" data-type="${part.type}" data-flipped="${part.flipped}"
+    style="left:${part.x}px;top:${part.y}px">
+    <button class="part-body" type="button" data-part-body aria-label="${partName(part)}" aria-pressed="false" title="${partName(part)}">
+      <span class="part-icon">${schematicIcon(part)}</span>
       <span class="part-value"></span>
     </button>
     ${terminal('a')}${terminal('b')}
@@ -128,7 +161,7 @@ function partMarkup(part) {
 function locateTerminal(terminal) {
   const [id, side] = terminal.split(':');
   const part = partAt(id);
-  const direction = side === 'a' ? -1 : 1;
+  const direction = (side === 'a') !== part.flipped ? -1 : 1;
   return { x: part.x + direction * terminalDistance, y: part.y, direction };
 }
 
@@ -199,12 +232,13 @@ function updateReadings() {
     if (unit) element.querySelector('.part-body').setAttribute('aria-label', `${partName(part)}: ${value}`);
     if (part.type === 'lamp') element.dataset.lit = Math.abs(reading) > 1e-8;
     if (part.type === 'switch') {
-      element.querySelector('.part-icon').innerHTML = icon(part.closed ? closedSwitch : specs.switch.symbol, 'part-svg');
+      element.querySelector('.part-icon').innerHTML = schematicIcon(part);
     }
   }
 }
 
 function updateSelection() {
+  disconnectWire.disabled = selection?.kind !== 'wire';
   const connected = new Set(wires.flatMap(wire => [wire.a, wire.b]));
   for (const element of partLayer.children) {
     element.querySelector('[data-part-body]').setAttribute('aria-pressed', selection?.id === element.dataset.part);
@@ -226,8 +260,7 @@ function renderInspector() {
   if (selection.kind === 'wire') {
     const wire = wires.find(item => item.id === selection.id);
     inspector.innerHTML = `<strong class="inspector-label">Провод</strong>
-      <p>${terminalName(wire.a)}<br>${terminalName(wire.b)}</p>
-      <button type="button" class="toolbar-button remove-button" data-remove>Удалить провод</button>`;
+      <p>${terminalName(wire.a)}<br>${terminalName(wire.b)}</p>`;
     return;
   }
   const part = partAt(selection.id);
@@ -239,16 +272,18 @@ function renderInspector() {
     </label>`;
   }
   if (part.type === 'rheostat') {
+    const attributes = `min="0.1" max="30" step="0.1" value="${part.resistance}" data-resistance-input`;
     settings = `<label class="inspector-field">Сопротивление, Ом
-      <input type="range" min="0.1" max="30" step="0.1" value="${part.resistance}" data-resistance-input>
-      <output id="rheostat-value">${number.format(part.resistance)} Ом</output>
-    </label>`;
+      <input type="number" ${attributes} required>
+      <span>От 0,1 до 30 Ом.</span>
+    </label>
+    <input type="range" ${attributes} aria-label="Слайдер сопротивления, Ом">`;
   }
   if (part.type === 'switch') {
     settings = `<button type="button" class="toolbar-button" data-toggle>${part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ'}</button>`;
   }
-  if (specs[part.type].unit) {
-    settings = '<p>Поменяйте клеммы местами, чтобы изменить знак показания.</p>';
+  if (specs[part.type].polar) {
+    settings = `<button type="button" class="toolbar-button" data-flip aria-pressed="${part.flipped}">Перевернуть клеммы</button>`;
   }
   inspector.innerHTML = `<strong class="inspector-label">${partName(part)}</strong>${settings}
     <button type="button" class="toolbar-button remove-button" data-remove>Удалить элемент</button>`;
@@ -266,7 +301,7 @@ function render() {
 
 function updateHint(message = pendingTerminal
   ? 'Выберите вторую клемму. Esc отменяет соединение.'
-  : 'Нажмите на две клеммы, чтобы соединить их.') {
+  : (selection?.kind === 'wire' ? 'Нажмите «Отсоединить провод» или Delete.' : wireInstructions)) {
   if (wireHint.textContent !== message) wireHint.textContent = message;
 }
 
@@ -274,6 +309,7 @@ function select(kind, id) {
   selection = id ? { kind, id } : null;
   updateSelection();
   renderInspector();
+  updateHint();
 }
 
 function cancelWire() {
@@ -327,7 +363,7 @@ function removeSelected() {
 function containedPosition(x, y) {
   return {
     x: Math.max(84, Math.min(board.clientWidth - 84, x)),
-    y: Math.max(39, Math.min(board.clientHeight - 39, y)),
+    y: Math.max(47, Math.min(board.clientHeight - 47, y)),
   };
 }
 
@@ -478,10 +514,12 @@ inspector.addEventListener('input', event => {
   if (!input.matches('[data-resistance-input]') || !input.validity.valid) return;
   const part = partAt(selection.id);
   part.resistance = input.valueAsNumber;
-  if (part.type === 'rheostat') get('rheostat-value').value = `${number.format(part.resistance)} Ом`;
+  for (const other of inspector.querySelectorAll('[data-resistance-input]')) {
+    if (other !== input) other.value = input.value;
+  }
   updateReadings();
 });
-inspector.addEventListener('change', event => {
+inspector.addEventListener('focusout', event => {
   const input = event.target;
   if (input.matches('[data-resistance-input]') && !input.validity.valid) {
     input.value = partAt(selection.id).resistance;
@@ -489,6 +527,14 @@ inspector.addEventListener('change', event => {
 });
 inspector.addEventListener('click', event => {
   if (event.target.closest('[data-remove]')) removeSelected();
+  const flip = event.target.closest('[data-flip]');
+  if (flip) {
+    const part = partAt(selection.id);
+    part.flipped = !part.flipped;
+    partLayer.querySelector(`[data-part="${part.id}"]`).dataset.flipped = part.flipped;
+    flip.setAttribute('aria-pressed', part.flipped);
+    renderWires();
+  }
   const toggle = event.target.closest('[data-toggle]');
   if (toggle) {
     const part = partAt(selection.id);
@@ -505,6 +551,7 @@ document.addEventListener('keydown', event => {
     removeSelected();
   }
 });
+disconnectWire.addEventListener('click', removeSelected);
 get('load-example').addEventListener('click', loadExample);
 get('clear').addEventListener('click', () => {
   parts = [];
