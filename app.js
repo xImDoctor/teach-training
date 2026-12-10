@@ -6,6 +6,8 @@ const specs = {
   source: { name: 'Источник 12 В', symbol: '<path d="M2 12h11m0-7v14m6-11v8m0-4h11"/>', polar: true },
   resistor: { name: 'Резистор', symbol: '<path d="M2 12h5m18 0h5"/><rect x="7" y="7" width="18" height="10" rx="1"/>' },
   lamp: { name: 'Лампа', resistance: 6, symbol: '<circle cx="16" cy="12" r="8"/><path class="lamp-rays" d="m11 7 10 10M21 7 11 17M2 12h6m16 0h6"/>' },
+  diode: { name: 'Диод', unit: 'А', polar: true, terminalNames: { a: 'анод', b: 'катод' },
+    symbol: '<path d="M2 12h9m10 0h9M11 6l10 6-10 6ZM21 6v12"/>' },
   ammeter: { name: 'Амперметр', unit: 'А', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="M12.5 16 16 8l3.5 8m-5.8-2.8h4.6M2 12h6m16 0h6"/>' },
   voltmeter: { name: 'Вольтметр', unit: 'В', polar: true, symbol: '<circle cx="16" cy="12" r="8"/><path d="m12.5 8 3.5 8 3.5-8M2 12h6m16 0h6"/>' },
   switch: { name: 'Ключ', symbol: '<path d="M2 12h7m14 0h7M9 12l13-7"/><circle cx="9" cy="12" r="1.3"/><circle cx="23" cy="12" r="1.3"/>' },
@@ -101,6 +103,7 @@ let pendingTerminal = null;
 let previewPoint = null;
 let drag = null;
 let suppressClick = false;
+let compactPartClick;
 let dragGhost = null;
 let scale = 1;
 let fitScale = 1;
@@ -178,7 +181,7 @@ palette.innerHTML = acTopic ? ['capacitor', 'inductor', 'switch'].map(type => pa
   <fieldset class="resistor-group">
     <legend>${icon(specs.resistor.symbol, 'palette-svg')} Резисторы, Ом</legend>
     <div class="resistor-options">${resistors.map(value => paletteButton('resistor', value)).join('')}</div>
-  </fieldset>` + ['lamp', 'ammeter', 'voltmeter', 'switch', 'rheostat'].map(type => paletteButton(type)).join('');
+  </fieldset>` + ['lamp', 'diode', 'ammeter', 'voltmeter', 'switch', 'rheostat'].map(type => paletteButton(type)).join('');
 
 function partName(part) {
   return part.type === 'resistor' ? `Резистор ${part.resistance} Ом` : specs[part.type].name;
@@ -244,24 +247,28 @@ function partAt(id) {
 function terminalName(terminal) {
   const [id, side] = terminal.split(':');
   const part = partAt(id);
-  const qualifier = specs[part.type].polar
+  const { polar, terminalNames } = specs[part.type];
+  const qualifier = terminalNames?.[side] ?? (polar
     ? (side === 'a' ? 'плюс' : 'минус')
-    : (side === 'a' ? 'левая' : 'правая');
+    : (side === 'a' ? 'левая' : 'правая'));
   return `${partName(part)}, клемма ${qualifier}`;
 }
 
 function partMarkup(part) {
-  const { polar } = specs[part.type];
+  const { polar, terminalNames } = specs[part.type];
+  const hint = part.type === 'switch' ? 'Двойной щелчок переключает ключ'
+    : polar ? 'Двойной щелчок переворачивает клеммы' : '';
   const terminal = side => {
     const key = `${part.id}:${side}`;
+    const sign = terminalNames ? (side === 'a' ? 'А' : 'К') : (side === 'a' ? '+' : '−');
     return `<button type="button" class="terminal terminal-${side}" data-terminal="${key}"
       aria-label="${terminalName(key)}" aria-pressed="false">${polar
-        ? `<span class="terminal-sign" aria-hidden="true">${side === 'a' ? '+' : '−'}</span>`
+        ? `<span class="terminal-sign" aria-hidden="true">${sign}</span>`
         : ''}</button>`;
   };
   return `<div class="part" data-part="${part.id}" data-type="${part.type}" data-flipped="${part.flipped}"
     style="left:${part.x}px;top:${part.y}px">
-    <button class="part-body" type="button" data-part-body aria-label="${partName(part)}" aria-pressed="false" title="${partName(part)}">
+    <button class="part-body" type="button" data-part-body aria-label="${partName(part)}" aria-pressed="false" title="${hint || partName(part)}">
       <span class="part-icon">${schematicIcon(part)}</span>
       <span class="part-value"></span>
     </button>
@@ -336,9 +343,12 @@ function updateReadings(preview = false) {
     renderOscillation(result, topology, preview);
   } else {
     const hasSource = parts.some(part => part.type === 'source');
-    status = result.status === 'short' ? 'Короткое замыкание'
-      : result.status === 'conflict' ? 'Источники подключены несовместимо'
-        : hasSource ? 'Показания рассчитаны' : 'Нет источника питания';
+    const errors = {
+      short: 'Короткое замыкание',
+      conflict: 'Источники подключены несовместимо',
+      nonconvergent: 'Не удалось рассчитать цепь с диодами',
+    };
+    status = errors[result.status] ?? (hasSource ? 'Показания рассчитаны' : 'Нет источника питания');
     circuitStatus.dataset.state = result.status !== 'ok' ? 'short' : (hasSource ? 'ok' : 'idle');
   }
   if (circuitStatus.textContent !== status) circuitStatus.textContent = status;
@@ -355,7 +365,7 @@ function updateReadings(preview = false) {
     const label = element.querySelector('.part-value');
     label.textContent = value;
     if (unit || parameter) element.querySelector('.part-body').setAttribute('aria-label', `${partName(part)}: ${value}`);
-    if (part.type === 'lamp') element.dataset.lit = Math.abs(reading) > 1e-8;
+    if (part.type === 'lamp') element.dataset.lit = Math.abs(reading) >= .0005;
     if (part.type === 'switch') {
       element.querySelector('.part-icon').innerHTML = schematicIcon(part);
     }
@@ -420,7 +430,10 @@ function renderInspector() {
     </label>`;
   }
   if (specs[part.type].polar) {
-    settings = `<button type="button" class="toolbar-button" data-flip aria-pressed="${part.flipped}">Перевернуть клеммы</button>`;
+    settings = part.type === 'diode'
+      ? '<p>А — анод, К — катод. Порог прямой проводимости — 0,7 В.</p>'
+      : '';
+    settings += `<button type="button" class="toolbar-button" data-flip aria-pressed="${part.flipped}">Перевернуть клеммы</button>`;
   }
   inspector.innerHTML = `<strong class="inspector-label">${partName(part)}</strong>${settings}
     <button type="button" class="toolbar-button remove-button" data-remove>Удалить элемент</button>`;
@@ -606,6 +619,7 @@ document.addEventListener('pointermove', trackDrag);
 document.addEventListener('pointerup', finishDrag);
 document.addEventListener('pointercancel', finishDrag);
 document.addEventListener('click', event => {
+  clearTimeout(compactPartClick);
   if (suppressClick) event.stopPropagation();
   if (topicPicker.open && !topicPicker.contains(event.target)) topicPicker.open = false;
 }, true);
@@ -631,10 +645,44 @@ scroller.addEventListener('click', event => {
   if (terminal) connectTerminal(terminal.dataset.terminal);
   else {
     cancelWire();
-    if (part) select('part', part.dataset.part);
+    if (part) {
+      const { part: id } = part.dataset;
+      if (compactLayout.matches && event.detail > 0 && selection?.id !== id && canTogglePart(partAt(id))) {
+        // Opening mobile settings moves the board out from under the pointer.
+        if (event.detail === 1) compactPartClick = setTimeout(() => select('part', id), 500);
+      } else {
+        select('part', id);
+      }
+    }
     else if (wire) select('wire', wire.dataset.wire);
     else select(null, null);
   }
+});
+
+function canTogglePart(part) {
+  return part.type === 'switch' || specs[part.type].polar;
+}
+
+function togglePart(part) {
+  if (part.type === 'switch') {
+    part.closed = !part.closed;
+    inspector.querySelector('[data-toggle]').textContent = part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ';
+    updateReadings();
+  } else if (specs[part.type].polar) {
+    part.flipped = !part.flipped;
+    partLayer.querySelector(`[data-part="${part.id}"]`).dataset.flipped = part.flipped;
+    inspector.querySelector('[data-flip]').setAttribute('aria-pressed', part.flipped);
+    renderWires();
+  }
+}
+
+board.addEventListener('dblclick', event => {
+  const body = event.target.closest('[data-part-body]');
+  if (!body || suppressClick) return;
+  const part = partAt(body.closest('[data-part]').dataset.part);
+  if (!canTogglePart(part)) return;
+  if (selection?.id !== part.id) select('part', part.id);
+  togglePart(part);
 });
 
 board.addEventListener('keydown', event => {
@@ -677,25 +725,12 @@ inspector.addEventListener('focusout', event => {
 });
 inspector.addEventListener('click', event => {
   if (event.target.closest('[data-remove]')) removeSelected();
-  const flip = event.target.closest('[data-flip]');
-  if (flip) {
-    const part = partAt(selection.id);
-    part.flipped = !part.flipped;
-    partLayer.querySelector(`[data-part="${part.id}"]`).dataset.flipped = part.flipped;
-    flip.setAttribute('aria-pressed', part.flipped);
-    renderWires();
-  }
-  const toggle = event.target.closest('[data-toggle]');
-  if (toggle) {
-    const part = partAt(selection.id);
-    part.closed = !part.closed;
-    toggle.textContent = part.closed ? 'Разомкнуть ключ' : 'Замкнуть ключ';
-    updateReadings();
-  }
+  if (event.target.closest('[data-flip], [data-toggle]')) togglePart(partAt(selection.id));
 });
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
+    clearTimeout(compactPartClick);
     if (topicPicker.open) {
       topicPicker.open = false;
       topicPicker.querySelector('summary').focus();

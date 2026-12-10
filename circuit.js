@@ -1,4 +1,12 @@
+const DIODE_THRESHOLD = 0.7;
+const DIODE_FORWARD_CONDUCTANCE = 100;
+const DIODE_REVERSE_CONDUCTANCE = 1e-9;
+
 export function solveCircuit(parts, wires) {
+  return solveWithDiodes(parts, wires, parts.filter(p => p.type === 'diode'), new Map(), 0);
+}
+
+function solveWithDiodes(parts, wires, diodes, diodeStates, iteration) {
   const keys = parts.flatMap(p => [`${p.id}:a`, `${p.id}:b`]);
   const parent = new Map(keys.map(k => [k, k]));
   const find = k => {
@@ -55,6 +63,15 @@ export function solveCircuit(parts, wires) {
       matrix[b][a] -= g;
     }
   }
+  for (const p of diodes) {
+    const a = index(node(p, 'a')), b = index(node(p, 'b'));
+    const on = diodeStates.get(p.id) || false;
+    const g = on ? DIODE_FORWARD_CONDUCTANCE : DIODE_REVERSE_CONDUCTANCE;
+    const offset = on ? (DIODE_FORWARD_CONDUCTANCE - DIODE_REVERSE_CONDUCTANCE) * DIODE_THRESHOLD : 0;
+    if (a >= 0) { matrix[a][a] += g; matrix[a][count] += offset; }
+    if (b >= 0) { matrix[b][b] += g; matrix[b][count] -= offset; }
+    if (a >= 0 && b >= 0) { matrix[a][b] -= g; matrix[b][a] -= g; }
+  }
   ideals.forEach((p, j) => {
     const a = index(node(p, 'a')), b = index(node(p, 'b')), k = variables.length + j;
     if (a >= 0) {
@@ -97,6 +114,18 @@ export function solveCircuit(parts, wires) {
     return r !== -1 && free.every(f => Math.abs(matrix[r][f]) < 1e-10);
   };
   const voltage = n => index(n) < 0 ? 0 : solution[index(n)];
+  const nextStates = diodes.length ? new Map(diodeStates) : diodeStates;
+  let changed = false;
+  for (const p of diodes) {
+    const v = voltage(node(p, 'a')) - voltage(node(p, 'b'));
+    const on = v > DIODE_THRESHOLD;
+    if (on !== (diodeStates.get(p.id) || false)) changed = true;
+    nextStates.set(p.id, on);
+  }
+  if (changed) {
+    if (iteration >= 100) return { readings: new Map(), status: 'nonconvergent' };
+    return solveWithDiodes(parts, wires, diodes, nextStates, iteration + 1);
+  }
   const readings = new Map();
   for (const p of parts) {
     if (p.type === 'ammeter') {
@@ -105,6 +134,10 @@ export function solveCircuit(parts, wires) {
     }
     if (p.type === 'voltmeter') readings.set(p.id, island.get(node(p, 'a')) === island.get(node(p, 'b')) ? voltage(node(p, 'a')) - voltage(node(p, 'b')) : null);
     if (p.type === 'lamp') readings.set(p.id, (voltage(node(p, 'a')) - voltage(node(p, 'b'))) / p.resistance);
+    if (p.type === 'diode') {
+      const v = voltage(node(p, 'a')) - voltage(node(p, 'b'));
+      readings.set(p.id, diodeStates.get(p.id) ? DIODE_FORWARD_CONDUCTANCE * (v - DIODE_THRESHOLD) + DIODE_THRESHOLD * DIODE_REVERSE_CONDUCTANCE : DIODE_REVERSE_CONDUCTANCE * v);
+    }
   }
   return { readings, status: 'ok' };
 }

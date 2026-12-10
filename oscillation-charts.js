@@ -180,7 +180,7 @@ export function createOscillationView(root) {
     placeholder.hidden = !results.hidden;
     if (results.hidden) {
       placeholder.textContent = circuit.status === 'open'
-        ? 'Выберите ключ на схеме и нажмите «Замкнуть ключ».'
+        ? 'Дважды щёлкните по обозначению ключа, чтобы замкнуть его.'
         : 'Соедините конденсатор, катушку и ключ в один замкнутый контур.';
       return;
     }

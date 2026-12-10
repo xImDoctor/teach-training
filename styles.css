@@ -240,7 +240,7 @@ h2 { font-size: 1.06rem; letter-spacing: -.015em; }
   pointer-events: none;
 }
 .part-svg { display: block; width: 100%; height: 64px; }
-.part[data-type="source"][data-flipped="true"] .part-svg { transform: scaleX(-1); }
+.part:is([data-type="source"], [data-type="diode"])[data-flipped="true"] .part-svg { transform: scaleX(-1); }
 .part-value {
   position: absolute;
   left: 50%;
