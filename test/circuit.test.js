@@ -44,3 +44,29 @@ test('parallel ammeters have indeterminate currents but series meter remains def
   assert.equal(result.readings.get('a2'), null);
   close(result.readings.get('total'), 3);
 });
+test('diode forward and reverse currents', () => {
+  const parts = [source, r('r', 4), { id: 'd', type: 'diode' }];
+  const common = [wire('s:a', 'r:a'), wire('r:b', 'd:a'), wire('d:b', 's:b')];
+  const forward = solveCircuit(parts, common);
+  assert.equal(forward.status, 'ok');
+  close(forward.readings.get('d'), (12 - 0.7 + 0.7e-11) / 4.01);
+  const reverse = solveCircuit(parts, [wire('s:a', 'r:a'), wire('r:b', 'd:b'), wire('d:a', 's:b')]);
+  assert.equal(reverse.status, 'ok');
+  assert.ok(reverse.readings.get('d') < 0 && Math.abs(reverse.readings.get('d')) < 2e-8);
+});
+test('two forward series diodes share current', () => {
+  const parts = [source, r('r', 4), { id: 'd1', type: 'diode' }, { id: 'd2', type: 'diode' }];
+  const wires = [wire('s:a', 'r:a'), wire('r:b', 'd1:a'), wire('d1:b', 'd2:a'), wire('d2:b', 's:b')];
+  const result = solveCircuit(parts, wires);
+  assert.equal(result.status, 'ok');
+  close(result.readings.get('d1'), (12 - 1.4 + 1.4e-11) / 4.02);
+  close(result.readings.get('d1'), result.readings.get('d2'));
+});
+test('opposed diode leakage does not affect a parallel resistive branch', () => {
+  const parts = [source, meter, r('load', 4), r('branch', 8), { id: 'd', type: 'diode' }];
+  const wires = [wire('s:a', 'a:a'), wire('a:b', 'load:a'), wire('load:b', 's:b'), wire('a:b', 'branch:a'), wire('branch:b', 'd:b'), wire('d:a', 's:b')];
+  const result = solveCircuit(parts, wires);
+  assert.equal(result.status, 'ok');
+  assert.ok(result.readings.get('d') < 0 && Math.abs(result.readings.get('d')) < 2e-8);
+  close(result.readings.get('a'), 3 + 12e-9 / (1 + 8e-9));
+});
